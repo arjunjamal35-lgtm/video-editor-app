@@ -74,7 +74,9 @@ button:focus-visible{outline:2.5px solid #17181b;outline-offset:2px}
   }
   const fault = e => { if (e.name === 'AbortError') say(null); else say({ text: t(['space', 'perm'].includes(e.message) ? e.message : 'io'), x: [t('close'), () => say(null)] }, 7000); };
   // one after another: two quick presses don't mix
-  const queue = f => { const p = line2.then(f, f); line2 = p.catch(() => {}); return p; };
+  // while a file is on its way the page must not open its next version (it waits as long as a file field stands in it)
+  const hold = D.createElement('input'); hold.type = 'file'; hold.hidden = true; let going = 0;
+  const queue = f => { going++; (D.body || R).append(hold); const p = line2.then(f, f); line2 = p.catch(() => {}).then(() => { if (!--going) hold.remove(); }); return p; };
   const save = (blob, name) => queue(async () => {
     try {
       const r = await out(blob, name, false), place = /^Download/.test(r.where) ? t('downloads') : t('gallery');
