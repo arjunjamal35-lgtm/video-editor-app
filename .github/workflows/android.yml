@@ -1,0 +1,53 @@
+name: Android APK
+# Builds Video-Editor.apk and puts it on a release. The website's download button and the installed apps take the newest one.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+permissions:
+  contents: write
+concurrency: apk
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Is this build number new?
+        run: |
+          BUILD="$(sed -n 's/.*"build": *\([0-9][0-9]*\).*/\1/p' android/app.json)"
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          if gh release view "app-$BUILD" -R "$REPO" >/dev/null 2>&1; then
+            echo "::error::build $BUILD is out already: raise the number in android/app.json"; exit 1
+          fi
+          # the newest one so far, to compare the key with
+          LAST="$(gh release view -R "$REPO" --json tagName -q .tagName 2>/dev/null || true)"
+          echo "LAST=$LAST" >> "$GITHUB_ENV"
+          if [ -n "$LAST" ] && [ "${LAST#app-}" -ge "$BUILD" ]; then echo "::error::build $BUILD is older than $LAST"; exit 1; fi
+      - name: Build and sign
+        env:
+          VE_KEY: ${{ secrets.VE_KEY }}
+          KEY_PASS: ${{ secrets.VE_KEY_PASS }}
+        run: |
+          if [ -z "$VE_KEY" ] || [ -z "$KEY_PASS" ]; then echo "::error::the signing key is missing (secrets VE_KEY and VE_KEY_PASS)"; exit 1; fi
+          export KEY="$RUNNER_TEMP/key.p12"
+          printf '%s' "$VE_KEY" | base64 -d > "$KEY"
+          bash android/build.sh out
+          rm -f "$KEY"
+      - name: The same key as before?
+        run: |
+          # Android refuses an update signed with another key, so such an APK must never go out
+          if [ -n "$LAST" ]; then
+            gh release download "$LAST" -R "$REPO" -p key.txt -O old-key.txt
+            cmp old-key.txt out/key.txt || { echo "::error::this APK is signed with another key than $LAST"; exit 1; }
+          fi
+      - name: Release
+        run: gh release create "app-$BUILD" out/Video-Editor.apk out/app.json out/key.txt -R "$REPO" --target "$GITHUB_SHA" --latest --title "Video Editor (build $BUILD)" --notes "Android 8 or newer."
