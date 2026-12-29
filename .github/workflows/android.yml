@@ -40,8 +40,11 @@ jobs:
           if [ -z "$VE_KEY" ] || [ -z "$KEY_PASS" ]; then echo "::error::the signing key is missing (secrets VE_KEY and VE_KEY_PASS)"; exit 1; fi
           export KEY="$RUNNER_TEMP/key.p12"
           printf '%s' "$VE_KEY" | base64 -d > "$KEY"
-          bash android/build.sh out
+          bash android/build.sh "$GITHUB_WORKSPACE/out"
           rm -f "$KEY"
+          for f in Video-Editor.apk app.json key.txt; do
+            [ -s "$GITHUB_WORKSPACE/out/$f" ] || { echo "::error::the build made no $f"; exit 1; }
+          done
       - name: The same key as before?
         run: |
           # Android refuses an update signed with another key, so such an APK must never go out
@@ -50,4 +53,13 @@ jobs:
             cmp old-key.txt out/key.txt || { echo "::error::this APK is signed with another key than $LAST"; exit 1; }
           fi
       - name: Release
-        run: gh release create "app-$BUILD" out/Video-Editor.apk out/app.json out/key.txt -R "$REPO" --target "$GITHUB_SHA" --latest --title "Video Editor (build $BUILD)" --notes "Android 8 or newer."
+        id: release
+        # No --target: GitHub may refuse this job's token a release on a commit it compares with main's workflow files
+        run: gh release create "app-$BUILD" out/Video-Editor.apk out/app.json out/key.txt -R "$REPO" --latest --title "Video Editor (build $BUILD)" --notes "Android 8 or newer."
+      # refused all the same: the finished files stay with the run, and vd on the phone makes the release from them
+      - if: failure() && steps.release.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: finished-apk
+          path: out
+          if-no-files-found: error

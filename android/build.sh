@@ -3,8 +3,8 @@
 #   REPO=owner/name KEY=key.p12 KEY_PASS=... bash build.sh OUT_FOLDER
 # On GitHub the SDK is already on the machine. JAR and TOOLS can point elsewhere.
 set -euo pipefail
+OUT="$(mkdir -p "$1" && cd "$1" && pwd)" # before the cd below: the folder is meant from where the script is called
 cd "$(dirname "$0")"
-OUT="$(mkdir -p "$1" && cd "$1" && pwd)"
 : "${REPO:?}" "${KEY:?}" "${KEY_PASS:?}"
 case "$REPO" in *[!A-Za-z0-9._/-]*|*/*/*|/*|*/) echo "bad repo name"; exit 1;; */*) ;; *) echo "bad repo name"; exit 1;; esac
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
